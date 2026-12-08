@@ -102,6 +102,10 @@ pub fn run(files: Vec<PathBuf>) -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("Chaptercast")
             .with_app_id("chaptercast")
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../assets/chaptercast-256.png"))
+                    .unwrap_or_default(),
+            )
             .with_inner_size([1440.0, 880.0])
             .with_min_inner_size([1000.0, 560.0])
             .with_drag_and_drop(true),

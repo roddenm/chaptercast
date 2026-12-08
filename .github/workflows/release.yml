@@ -1,0 +1,60 @@
+name: Release
+
+# Push a tag like v0.2.0 to build the downloads and publish a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  NOTES: |
+    **macOS (Apple silicon):** unzip, move Chaptercast to Applications, then run this once in Terminal, because the app isn't notarised by Apple:
+    ```
+    xattr -dr com.apple.quarantine /Applications/Chaptercast.app
+    ```
+    You also need ffmpeg: `brew install ffmpeg`.
+
+    **Linux (x86_64):** unpack, then run `./install.sh` inside the folder. You also need ffmpeg from your package manager.
+
+    The speech-recognition model downloads the first time you transcribe. See the [README](https://github.com/roddenm/chaptercast#readme) for everything else.
+
+jobs:
+  macos:
+    name: macOS app
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the app
+        run: ./make-mac-app.sh dist
+      - name: Check the Neural Engine helper is inside
+        run: test -x dist/Chaptercast.app/Contents/MacOS/chaptercast-ane
+      - name: Zip
+        run: ditto -c -k --keepParent dist/Chaptercast.app "Chaptercast-${GITHUB_REF_NAME}-macos-arm64.zip"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: Chaptercast-*-macos-arm64.zip
+          body: ${{ env.NOTES }}
+
+  linux:
+    name: Linux build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package
+        run: |
+          N="chaptercast-${GITHUB_REF_NAME}-linux-x86_64"
+          mkdir -p "$N/assets"
+          cp target/release/chaptercast chaptercast.desktop README.md LICENSE "$N/"
+          cp assets/chaptercast.svg "$N/assets/"
+          cp packaging/install-binary.sh "$N/install.sh"
+          tar czf "$N.tar.gz" "$N"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: chaptercast-*-linux-x86_64.tar.gz
+          body: ${{ env.NOTES }}

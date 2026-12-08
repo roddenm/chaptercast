@@ -21,6 +21,7 @@ APP="$DEST/Chaptercast.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/chaptercast "$APP/Contents/MacOS/chaptercast"
+cp assets/chaptercast.icns "$APP/Contents/Resources/chaptercast.icns"
 if [ -n "$HELPER" ] && [ -f "$HELPER" ]; then
   cp "$HELPER" "$APP/Contents/MacOS/chaptercast-ane"
   echo "Included the Neural Engine helper."
@@ -35,6 +36,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>Chaptercast</string>
   <key>CFBundleIdentifier</key><string>io.github.roddenm.chaptercast</string>
   <key>CFBundleExecutable</key><string>chaptercast</string>
+  <key>CFBundleIconFile</key><string>chaptercast</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
@@ -48,4 +50,5 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 # Ad-hoc sign so Gatekeeper treats it as a normal local build.
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+touch "$APP"   # so Finder picks up the icon
 echo "Installed $APP"

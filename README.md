@@ -1,5 +1,7 @@
 # Chaptercast
 
+[![CI](https://github.com/roddenm/chaptercast/actions/workflows/ci.yml/badge.svg)](https://github.com/roddenm/chaptercast/actions/workflows/ci.yml)
+
 **Chaptered podcast MP3s, made on your own computer.** Drop in an episode recording, and Chaptercast gives you an MP3 with chapter titles, links and artwork for each chapter. It can find the chapters for you by transcribing the episode locally and listening for the phrases you use to start each segment. Nothing is uploaded anywhere.
 
 It runs on **macOS** and **Linux**, and is written in Rust.
@@ -17,7 +19,20 @@ It runs on **macOS** and **Linux**, and is written in Rust.
 - **Has the details your podcast host asks for**: duration, file size in bytes, a show-notes chapter list and a Podcasting 2.0 chapters file, each with a Copy button.
 - **Writes standard tags**: ID3v2.3 `CHAP`/`CTOC` chapter frames with a title, link and image for each chapter. Apple Podcasts, Overcast, Pocket Casts and most other players show them.
 
-## Install
+## Download
+
+Ready-built versions are on the [Releases page](https://github.com/roddenm/chaptercast/releases/latest). Either way you also need **ffmpeg**.
+
+**macOS (Apple silicon):** download `Chaptercast-…-macos-arm64.zip`, unzip it, and move **Chaptercast** to Applications. The app isn't notarised by Apple, so macOS will refuse to open it at first. Run this once in Terminal to allow it:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Chaptercast.app
+brew install ffmpeg            # if you don't have it
+```
+
+**Linux (x86_64):** download `chaptercast-…-linux-x86_64.tar.gz`, unpack it, and run `./install.sh` inside the folder. That installs `chaptercast` into `~/.local/bin` and adds it to your app launcher. Install ffmpeg from your package manager.
+
+## Build from source
 
 You'll need:
 
@@ -43,6 +58,8 @@ cd chaptercast
 `make-mac-app.sh` also builds a small Swift helper that transcribes on the Neural Engine (see [Transcription speed](#transcription-speed)). The first build fetches its dependencies and takes a few minutes. If Swift isn't installed, or the helper doesn't build, the app is still installed and transcribes on the CPU.
 
 To update: `git pull && ./make-mac-app.sh`.
+
+On Intel Macs, build from source as above. The Neural Engine helper needs Apple silicon, so transcription runs on the CPU there.
 
 ### Linux
 
