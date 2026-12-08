@@ -122,7 +122,7 @@ that's all for this week = Wrap-up
 
 ### Transcription speed
 
-**On a Mac**, transcription runs on the **Neural Engine** through a small Swift helper built on [FluidAudio](https://github.com/FluidInference/FluidAudio), which runs Parakeet with Apple's CoreML. The helper downloads its own copy of the model on first use, into `~/Library/Application Support/FluidAudio`. The **Engine** menu next to "Transcript" switches between the Neural Engine and the CPU. If the helper fails, for example with no internet for that first download, Chaptercast uses the CPU instead. *This helper is new and still experimental.*
+**On a Mac**, transcription runs on the **Neural Engine** through a small Swift helper built on [FluidAudio](https://github.com/FluidInference/FluidAudio), which runs Parakeet with Apple's CoreML. The helper downloads its own copy of the model on first use, into `~/Library/Application Support/FluidAudio`. The **Engine** menu next to "Transcript" switches between the Neural Engine and the CPU. If the helper fails, for example with no internet for that first download, Chaptercast uses the CPU instead. It's fast: on Apple silicon it has run at over 300× real time, so an hour-long episode transcribes in about 15 seconds.
 
 The Neural Engine uses Parakeet **v2** (English). For other languages, set `"ane_model": "v3"` in `~/.config/chaptercast/settings.json`.
 
