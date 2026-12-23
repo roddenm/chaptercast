@@ -157,6 +157,29 @@ pub fn default_threads() -> i32 {
         .min(12)
 }
 
+/// Copies of the model and threads per copy to use until `chaptercast bench` has been run:
+/// one copy, with a thread for each physical core. Hyper-threads slow a single copy down
+/// (by about a fifth on a 4-core, 8-thread laptop).
+pub fn default_layout() -> (u32, u32) {
+    let threads = default_threads().max(1) as u32;
+    (1, physical_cores().map_or(threads, |p| p.clamp(1, threads)))
+}
+
+/// Physical cores, where Linux says which hardware threads share one. None elsewhere.
+fn physical_cores() -> Option<u32> {
+    let cpus = std::fs::read_dir("/sys/devices/system/cpu").ok()?;
+    let siblings = cpus.flatten().filter_map(|e| {
+        std::fs::read_to_string(e.path().join("topology/thread_siblings_list")).ok()
+    });
+    count_cores(siblings)
+}
+
+/// Threads on the same core list the same siblings, so each distinct list is one core.
+fn count_cores(siblings: impl Iterator<Item = String>) -> Option<u32> {
+    let cores: std::collections::HashSet<String> = siblings.map(|s| s.trim().to_string()).collect();
+    (!cores.is_empty()).then_some(cores.len() as u32)
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -459,9 +482,7 @@ pub fn transcribe(
     let segments = match on_ane {
         Some(segs) => segs,
         None => {
-            let (workers, threads) = Settings::load()
-                .parallel
-                .unwrap_or((1, default_threads() as u32));
+            let (workers, threads) = Settings::load().parallel.unwrap_or_else(default_layout);
             progress.stage("Loading the Parakeet model");
             transcribe_parallel(
                 model_dir,
@@ -583,6 +604,18 @@ pub fn transcribe_parallel(
     threads: i32,
     progress: &dyn Progress,
 ) -> Result<Vec<Segment>> {
+    transcribe_parallel_timed(model_dir, samples, workers, threads, progress).map(|(s, _)| s)
+}
+
+/// As `transcribe_parallel`, also returning how long the transcribing took once every worker
+/// had loaded its model.
+pub fn transcribe_parallel_timed(
+    model_dir: &Path,
+    samples: &[f32],
+    workers: usize,
+    threads: i32,
+    progress: &dyn Progress,
+) -> Result<(Vec<Segment>, std::time::Duration)> {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     let bounds = chunk_bounds(samples, 12.0, 28.0);
     let workers = workers.clamp(1, 4).min(bounds.len().max(1));
@@ -598,13 +631,20 @@ pub fn transcribe_parallel(
     let done = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
     let n_chunks = bounds.len();
+    // Everyone starts together, when the last model has loaded.
+    let ready = std::sync::Barrier::new(workers);
+    let started = std::sync::OnceLock::new();
     let results: Vec<Result<Vec<Segment>>> = std::thread::scope(|scope| {
         let handles: Vec<_> = groups
             .iter()
             .map(|group| {
-                let (done, stop) = (&done, &stop);
+                let (done, stop, ready, started) = (&done, &stop, &ready, &started);
                 scope.spawn(move || -> Result<Vec<Segment>> {
-                    let rec = load_recognizer_threads(model_dir, Engine::Cpu, threads)?;
+                    let rec = load_recognizer_threads(model_dir, Engine::Cpu, threads);
+                    // Wait before checking for an error, or the other workers would hang.
+                    ready.wait();
+                    started.get_or_init(Instant::now);
+                    let rec = rec?;
                     let mut out = Vec::new();
                     for &(a, b) in group {
                         if stop.load(Ordering::Relaxed) {
@@ -652,12 +692,13 @@ pub fn transcribe_parallel(
             })
             .collect()
     });
+    let took = started.get().map(Instant::elapsed).unwrap_or_default();
     let mut segments = Vec::new();
     for r in results {
         segments.extend(r?);
     }
     progress.fraction(1.0);
-    Ok(segments)
+    Ok((segments, took))
 }
 
 /// Transcribe 16 kHz mono samples with a loaded model.
@@ -1035,6 +1076,22 @@ mod tests {
             v.iter().map(|x| x.0.to_string()).collect(),
             v.iter().map(|x| x.1).collect(),
         )
+    }
+
+    #[test]
+    fn counts_physical_cores() {
+        let list = |v: &[&str]| count_cores(v.iter().map(|s| s.to_string()));
+        // Four cores with two threads each.
+        let ht = [
+            "0,4\n", "1,5\n", "2,6\n", "3,7\n", "0,4\n", "1,5\n", "2,6\n", "3,7\n",
+        ];
+        assert_eq!(list(&ht), Some(4));
+        // No hyper-threading.
+        assert_eq!(list(&["0\n", "1\n"]), Some(2));
+        assert_eq!(list(&[]), None);
+        let (copies, threads) = default_layout();
+        assert_eq!(copies, 1);
+        assert!(threads >= 1 && threads <= default_threads().max(1) as u32);
     }
 
     #[test]

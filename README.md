@@ -149,30 +149,34 @@ The Neural Engine uses Parakeet **v2** (English). For other languages, set `"ane
 chaptercast bench episode.wav --seconds 300
 ```
 
-It tries one copy of the model using every core, then two to four copies side by side, and saves the fastest for the app. Each extra copy uses about 0.7 GB of memory.
+It tries one copy of the model, then two to four copies side by side, each setup twice, and saves the fastest for the app. If setups are within 5% of each other, it picks the one with fewer copies: each extra copy uses about 0.7 GB of memory. Until you run it, Chaptercast uses one copy with a thread for each physical core. For the most reliable answer, use a longer clip (`--seconds 600`) and close other programs.
 
 #### On an older laptop
 
-Measured on a ThinkPad X1 Carbon (7th gen: Core i7-8665U, 4 cores / 8 threads, 16 GB of memory, no dedicated GPU) running Fedora 45, **on battery** with the balanced power profile. The episode was a 58:39 speech recording, as a 44.1 kHz stereo WAV:
+Measured on a ThinkPad X1 Carbon (7th gen: Core i7-8665U, 4 cores / 8 threads, 16 GB of memory, no dedicated GPU) running Fedora 45. The episode was a 58:39 speech recording, as a 44.1 kHz stereo WAV:
 
-| Task | Time | Speed |
-|---|---|---|
-| Transcribe (4 copies × 2 threads) | 5 min 21 s | 11× real time |
-| Export MP3 (128 kbps stereo) | 52 s | 68× |
-| Export MP3 with loudness normalisation | 3 min 45 s | 16× |
+| Task | Power | Time | Speed |
+|---|---|---|---|
+| Transcribe, 4 copies × 2 threads | battery | 5 min 21 s | 11× real time |
+| Transcribe, 4 copies × 2 threads | mains | 5 min 37 s | 10× |
+| Transcribe, 1 copy × 4 threads (the default) | mains | 5 min 55 s | 10× |
+| Transcribe, 2 copies × 4 threads | mains | 6 min 30 s | 9× |
+| Export MP3 (128 kbps stereo) | battery | 52 s | 68× |
+| Export MP3 with loudness normalisation | battery | 3 min 45 s | 16× |
 
-Transcribing used about 4% of the battery (2.2 Wh).
+Transcribing on battery used about 4% of the charge (2.2 Wh). Mains power made no real difference: after a short burst the processor settled at about 1.7 to 2.3 GHz either way.
 
-`chaptercast bench` on two minutes of speech, run twice. These speeds are lower than the full episode's because loading the model is a bigger share of a short test:
+`chaptercast bench --seconds 600`, on mains power with the laptop already warm:
 
-| Copies × threads | First run | Second run |
-|---|---|---|
-| 1 × 8 (the default until you run `bench`) | 6.5× | 6.2× |
-| 2 × 4 | 8.1× | 8.0× |
-| 3 × 2 | 7.4× | 8.1× |
-| 4 × 2 | 8.2× | 6.9× |
+| Copies × threads | First run | Second run | Average |
+|---|---|---|---|
+| 1 × 8 (the default in v0.1.0) | 7.3× | 8.5× | 7.8× |
+| 1 × 4 (the default since v0.1.1) | 9.5× | 10.3× | 9.9× |
+| 2 × 4 | 9.1× | 10.2× | 9.6× |
+| 3 × 2 | 9.7× | 10.3× | 10.0× |
+| 4 × 2 | 10.9× | 11.2× | 11.0× |
 
-The default was the slowest both times, so `bench` is worth running on a computer like this. Results vary between runs: use a longer clip (`--seconds 300` or more), and if two setups are close, the one with fewer copies uses less memory. To choose one yourself, set `"parallel": [2, 4]` (copies, threads) in `~/.config/chaptercast/settings.json`.
+Speeds vary by 10% or more between runs, and short clips can pick the wrong winner. To choose a setup yourself, set `"parallel": [4, 2]` (copies, threads) in `~/.config/chaptercast/settings.json`.
 
 ## Carrying things over between episodes
 

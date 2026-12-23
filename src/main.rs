@@ -379,6 +379,17 @@ fn cmd_transcribe(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The layout with the fewest workers (so the least memory) within 5% of the fastest: smaller
+/// differences than that come and go between runs.
+fn pick_layout(results: &[((u32, u32), f64)]) -> Option<((u32, u32), f64)> {
+    let top = results.iter().map(|r| r.1).fold(0.0, f64::max);
+    results
+        .iter()
+        .filter(|r| r.1 >= top * 0.95)
+        .min_by(|a, b| a.0.0.cmp(&b.0.0).then(b.1.total_cmp(&a.1)))
+        .copied()
+}
+
 /// Time transcription layouts on the start of a file and save the fastest for the app.
 fn cmd_bench(args: &[String]) -> Result<()> {
     let mut a = args.to_vec();
@@ -399,42 +410,60 @@ fn cmd_bench(args: &[String]) -> Result<()> {
     samples.truncate(secs * 16_000);
     let audio_s = samples.len() as f64 / 16_000.0;
     let cores = transcribe::default_threads().max(1) as u32;
-    eprintln!("Benchmarking on the first {audio_s:.0} s ({cores} performance cores)");
     // One worker with every core, then a few smaller workers side by side.
     let mut layouts: Vec<(u32, u32)> = vec![(1, cores)];
+    // With hyper-threading, also try one worker with a thread per physical core (the default).
+    let default = transcribe::default_layout();
+    if !layouts.contains(&default) {
+        layouts.push(default);
+    }
     for w in [2u32, 3, 4] {
         if cores / w >= 2 {
             layouts.push((w, cores / w));
         }
     }
-    let mut best: Option<((u32, u32), f64)> = None;
+    eprintln!(
+        "Benchmarking {} setups, twice each, on the first {audio_s:.0} s ({cores} threads). Model loading isn't counted.",
+        layouts.len()
+    );
+    // The second round runs in reverse, so a computer that slows down as it warms up
+    // doesn't favour whichever setup went first.
+    let order = (0..layouts.len()).chain((0..layouts.len()).rev());
+    let mut taken = vec![0.0f64; layouts.len()];
     let mut first_words: Option<usize> = None;
-    for (w, t) in layouts {
-        let t0 = std::time::Instant::now();
-        let segs = transcribe::transcribe_parallel(
+    for i in order {
+        let (w, t) = layouts[i];
+        let (segs, took) = transcribe::transcribe_parallel_timed(
             &dir,
             &samples,
             w as usize,
             t as i32,
             &export::NoProgress,
         )?;
-        let secs_taken = t0.elapsed().as_secs_f64();
+        let secs_taken = took.as_secs_f64();
+        taken[i] += secs_taken;
         let words: usize = segs.iter().map(|s| s.text.split_whitespace().count()).sum();
-        let speed = audio_s / secs_taken.max(0.001);
-        let check = match first_words {
-            None => {
-                first_words = Some(words);
-                String::new()
-            }
-            Some(f) => format!(", {words} words vs {f}"),
+        let first = *first_words.get_or_insert(words);
+        let check = if words == first {
+            String::new()
+        } else {
+            format!(", {words} words vs {first}")
         };
         println!(
-            "{w} worker(s) x {t} threads   {speed:>5.1}x real time  ({secs_taken:.1} s incl. loading{check})"
+            "{w} worker(s) x {t} threads   {:>5.1}x real time  ({secs_taken:.1} s{check})",
+            audio_s / secs_taken.max(0.001)
         );
-        if best.is_none_or(|(_, b)| speed > b) {
-            best = Some(((w, t), speed));
-        }
     }
+    let results: Vec<((u32, u32), f64)> = layouts
+        .iter()
+        .zip(&taken)
+        .map(|(&l, &s)| (l, 2.0 * audio_s / s.max(0.001)))
+        .collect();
+    println!("Average of both runs:");
+    for ((w, t), speed) in &results {
+        println!("{w} worker(s) x {t} threads   {speed:>5.1}x real time");
+    }
+    let best = pick_layout(&results);
     if let Some(helper) = transcribe::ane_helper() {
         let t0 = std::time::Instant::now();
         match transcribe::transcribe_ane(&helper, &samples, &export::NoProgress) {
@@ -459,4 +488,18 @@ fn cmd_bench(args: &[String]) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_fewer_workers_when_close() {
+        let r = [((1, 8), 6.5), ((2, 4), 8.1), ((3, 2), 7.4), ((4, 2), 8.2)];
+        assert_eq!(pick_layout(&r), Some(((2, 4), 8.1)));
+        let r = [((1, 8), 6.0), ((2, 4), 7.0), ((4, 2), 9.0)];
+        assert_eq!(pick_layout(&r), Some(((4, 2), 9.0)));
+        assert_eq!(pick_layout(&[]), None);
+    }
 }

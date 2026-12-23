@@ -1,6 +1,6 @@
 [package]
 name = "chaptercast"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.88"
 description = "Turn a podcast recording with chapter markers into an MP3 with chapter titles, links and per-chapter artwork"
