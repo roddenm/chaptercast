@@ -8,7 +8,7 @@ It runs on **macOS** and **Linux**, and is written in Rust.
 
 ![Chaptercast with an episode loaded: episode details on the left, chapters with artwork in the middle, and the transcript with suggested chapters on the right](docs/screenshot.png)
 
-> **Status:** a hobby project, in active use for a weekly podcast. It's tested on Apple silicon Macs and on Arch Linux (CachyOS). Expect rough edges, and please [open an issue](https://github.com/roddenm/chaptercast/issues) when you hit one.
+> **Status:** a hobby project, in active use for a weekly podcast. It's tested on Apple silicon Macs and on Arch Linux (CachyOS); the command line has also been tested on Fedora 45. Expect rough edges, and please [open an issue](https://github.com/roddenm/chaptercast/issues) when you hit one.
 
 ## What it does
 
@@ -143,13 +143,36 @@ that's all for this week = Wrap-up
 
 The Neural Engine uses Parakeet **v2** (English). For other languages, set `"ane_model": "v3"` in `~/.config/chaptercast/settings.json`.
 
-**On the CPU** (Linux, or a Mac without the helper), Chaptercast uses Parakeet **v3**, which also covers 24 other European languages. On an Apple M4 Pro it runs at about 30× real time, so an hour-long episode takes around two minutes. The background MP3 encode waits until transcription has finished, so the two don't compete. To find the fastest setup for your computer, run this once:
+**On the CPU** (Linux, or a Mac without the helper), Chaptercast uses Parakeet **v3**, which also covers 24 other European languages. On an Apple M4 Pro it runs at about 30× real time, so an hour-long episode takes around two minutes. A 2019-era Intel laptop on battery manages about 11× (see [below](#on-an-older-laptop)). The background MP3 encode waits until transcription has finished, so the two don't compete. To find the fastest setup for your computer, run this once:
 
 ```bash
 chaptercast bench episode.wav --seconds 300
 ```
 
 It tries one copy of the model using every core, then two to four copies side by side, and saves the fastest for the app. Each extra copy uses about 0.7 GB of memory.
+
+#### On an older laptop
+
+Measured on a ThinkPad X1 Carbon (7th gen: Core i7-8665U, 4 cores / 8 threads, 16 GB of memory, no dedicated GPU) running Fedora 45, **on battery** with the balanced power profile. The episode was a 58:39 speech recording, as a 44.1 kHz stereo WAV:
+
+| Task | Time | Speed |
+|---|---|---|
+| Transcribe (4 copies × 2 threads) | 5 min 21 s | 11× real time |
+| Export MP3 (128 kbps stereo) | 52 s | 68× |
+| Export MP3 with loudness normalisation | 3 min 45 s | 16× |
+
+Transcribing used about 4% of the battery (2.2 Wh).
+
+`chaptercast bench` on two minutes of speech, run twice. These speeds are lower than the full episode's because loading the model is a bigger share of a short test:
+
+| Copies × threads | First run | Second run |
+|---|---|---|
+| 1 × 8 (the default until you run `bench`) | 6.5× | 6.2× |
+| 2 × 4 | 8.1× | 8.0× |
+| 3 × 2 | 7.4× | 8.1× |
+| 4 × 2 | 8.2× | 6.9× |
+
+The default was the slowest both times, so `bench` is worth running on a computer like this. Results vary between runs: use a longer clip (`--seconds 300` or more), and if two setups are close, the one with fewer copies uses less memory. To choose one yourself, set `"parallel": [2, 4]` (copies, threads) in `~/.config/chaptercast/settings.json`.
 
 ## Carrying things over between episodes
 
